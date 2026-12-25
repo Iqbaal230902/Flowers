@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050304">
+<title>Flowers for you</title>
+<style>
+  :root {
+    --ink: #f6e9ed;
+    --soft: #b99aa4;
+    --pink: #f4a6c0;
+    --ground: #050304;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); font-family: var(--mono); overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
+  canvas:active { cursor: grabbing; }
+  canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--pink); }
+
+  .card {
+    position: fixed; left: max(5vw, env(safe-area-inset-left)); bottom: calc(88px + env(safe-area-inset-bottom));
+    width: min(34vw, 30rem); pointer-events: none;
+    opacity: 0; transform: translateY(10px); transition: opacity .5s, transform .5s;
+  }
+  .card.show { opacity: 1; transform: none; transition: opacity 1.4s, transform 1.4s cubic-bezier(.2,.7,.2,1); }
+  .card h1 { margin: 0 0 .45em; font-size: clamp(2rem, 4.2vw, 4rem); line-height: 1.02; font-weight: 500; letter-spacing: -.055em; color: var(--pink); overflow-wrap: anywhere; text-wrap: balance; }
+  .card p { margin: 0; font-size: clamp(.95rem, 1.15vw, 1.1rem); line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+  .card .from { margin-top: 1em; color: var(--soft); }
+  .card .from:empty { display: none; }
+
+  .bar { position: fixed; left: max(5vw, env(safe-area-inset-left)); right: max(5vw, env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom)); display: flex; gap: 24px; pointer-events: none; }
+  button { font: inherit; font-size: .9rem; color: var(--ink); background: none; border: 0; padding: 0; min-height: 44px; cursor: pointer; pointer-events: auto; white-space: nowrap; text-decoration: underline; text-decoration-color: #7d5562; text-underline-offset: 6px; }
+  .near .bar button { background: var(--ground); padding: 0 16px; border-radius: 4px; }
+  button:hover { color: var(--pink); text-decoration-color: currentColor; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
+
+  .lock { position: fixed; inset: 0; margin: auto; width: min(320px, calc(100vw - 48px)); height: fit-content; text-align: center; }
+  .lock[hidden], .locked .card, .locked .bar { display: none; }
+  .lock { transition: opacity .3s; }
+  .opening .lock { opacity: 0; pointer-events: none; }
+  .lock label { margin: 0 0 22px; font-size: 1.05rem; line-height: 1.6; color: var(--ink); }
+  .lock input { height: 56px; margin: 0; padding: 0 0 0 .22em; text-align: center; font-size: 1.5rem; letter-spacing: .22em; background: var(--ground); }
+  .lock input::placeholder { font-size: 1rem; letter-spacing: 0; color: #a08089; }
+  .lock button { width: 100%; min-height: 50px; margin-top: 12px; font-size: 1rem; }
+  .lock button:disabled { opacity: .65; cursor: default; }
+  .lock p { min-height: 1.6em; margin: 14px 0 0; font-size: .9rem; line-height: 1.6; color: var(--pink); }
+
+  dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid #4a2f38; border-radius: 6px; padding: 28px; background: #140c0f; color: var(--ink); }
+  dialog::backdrop { background: rgb(5 3 4 / .6); }
+  dialog h2 { margin: 0 0 20px; font-size: 1.25rem; font-weight: 500; letter-spacing: -.03em; }
+  label { display: block; margin-bottom: 16px; font-size: .85rem; color: var(--soft); }
+  input, textarea { display: block; width: 100%; margin-top: 6px; padding: 11px 12px; font: 1rem/1.5 var(--mono); color: var(--ink); background: #0a0607; border: 1px solid #4a2f38; border-radius: 4px; resize: vertical; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin-top: 8px; }
+  .primary { background: var(--pink); color: #2a0c17; padding: 0 18px; border-radius: 4px; text-decoration: none; font-weight: 600; }
+  .primary:hover { background: #ffc1d5; color: #2a0c17; }
+  #status { margin: 14px 0 0; font-size: .85rem; line-height: 1.5; color: var(--soft); overflow-wrap: anywhere; }
+  #status:empty { display: none; }
+
+  @media (max-aspect-ratio: 1/1) {
+    .card { left: 24px; right: 24px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom)); }
+    .card h1 { font-size: clamp(1.9rem, 9vw, 4rem); }
+    .bar { left: 24px; right: 24px; bottom: calc(14px + env(safe-area-inset-bottom)); justify-content: space-between; }
+  }
+  @media (prefers-reduced-motion: reduce) { .card, .card.show { transition: none; transform: none; } }
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" role="img" aria-label="A slowly turning bouquet of pink lilies and roses drawn entirely with words, with a blue butterfly. Arrow keys turn it, plus and minus zoom."></canvas>
+
+<form class="lock" id="lock" autocomplete="off" hidden>
+  <label for="pin">Someone left you flowers.<br>Enter your PIN to open them.</label>
+  <input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" aria-describedby="pinNote" placeholder="8 digits">
+  <button class="primary" type="submit" id="open">Open</button>
+  <p id="pinNote" role="status"></p>
+</form>
+
+<main class="card" id="card">
+  <h1 id="to"></h1>
+  <p id="msg"></p>
+  <p class="from" id="from"></p>
+</main>
+
+<div class="bar">
+  <button id="closer" type="button">Look closer</button>
+  <button id="write" type="button">Write a card</button>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <form id="form">
+    <h2 id="dlgTitle">Who are the flowers for?</h2>
+    <label>Their name <input name="to" maxlength="40" required autocomplete="off"></label>
+    <label>Your message <textarea name="msg" rows="4" maxlength="240"></textarea></label>
+    <label>Your name <input name="from" maxlength="40" autocomplete="off"></label>
+    <div class="actions">
+      <button class="primary" type="submit">Copy gift link</button>
+      <button type="button" id="see">See the bouquet</button>
+    </div>
+    <p id="status" role="status"></p>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+/* ───────── The card: stored after the # so it never reaches a server ───────── */
+const DEFAULT_CARD = { to: "", msg: "I picked you flowers that never wilt.", from: "" };
+// The built-in card is encrypted with its PIN (PBKDF2 + AES-GCM); neither appears in this file
+const SEALED = {"salt":"L0zdEbQ0rMukVCcrRV5t4Q==","iv":"3kWKWS/VO86S53Xm","data":"VbL7reWSF2fzQcJgNcmCLhXO8108CfmoXtlFWV7IgYkRQJhrM+TCqGlL9Fafr4mxui1Vym5UZWqUPj1uwWzhZI+5BDuGBEbmpy2NuYPo18aIz6hobyjhLlePnKF/hskx62qG7O9ngnUoSL6CZhHswOouR+rrbo7LykAxlMHFtEyd4QnPvM3uJ4BfefFZIusjv7ce8mgTPygYnJTFXSHQjgfZYOC3CqtKs4Quyisk/ZYUCa1hFQ91LJFfrv085E29rTqrc3tw2wci2DNcEj/Wgd8ORP6w"};
+let secret = null;
+const hasLinkCard = () => new URLSearchParams(location.hash.slice(1)).has("to");
+let locked = !hasLinkCard();
+const $ = id => document.getElementById(id);
+const clip = (s, n) => Array.from((s || "").trim()).slice(0, n).join("");
+function readCard() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (!q.has("to")) return secret || { ...DEFAULT_CARD };
+  return { to: clip(q.get("to"), 40), msg: clip(q.get("msg"), 240) || DEFAULT_CARD.msg, from: clip(q.get("from"), 40) };
+}
+let card = readCard();
+function setLock(on) {
+  locked = on; document.body.classList.toggle("locked", on); $("lock").hidden = !on;
+}
+async function openCard(pin) {
+  const bytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0)), raw = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: bytes(SEALED.salt), iterations: 1000000 }, raw, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes(SEALED.iv) }, key, bytes(SEALED.data))));
+}
+function showCard() {
+  $("to").textContent = card.to ? "For " + card.to : "For you";
+  $("msg").textContent = card.msg;
+  $("from").textContent = card.from ? "From " + card.from : "";
+  document.title = card.to ? "Flowers for " + card.to : "Flowers for you";
+  $("write").textContent = card.from ? "Send flowers back" : "Write a card";
+}
+showCard();
+setLock(locked);
+
+/* ───────── Small maths ───────── */
+const TAU = Math.PI * 2, GOLDEN = Math.PI * (3 - Math.sqrt(5));
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = a => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+let rs = 7; const rnd = () => { rs = (rs * 16807) % 2147483647; return rs / 2147483647; };
+
+/* ───────── Materials: every one is written with its own words ───────── */
+const LILY = 1, ROSE = 2, CREAM = 3, LEAF = 4, PAPER = 5, RIBBON = 6, POLLEN = 7, FLY = 8, DUST = 9, STEM = 10, BUD = 11, CARD = 12, GOLD = 13, NAME = 14, HEART = 15;
+const wordsFor = () => ({
+  [LILY]: "lily bloom ", [ROSE]: "rose ", [CREAM]: "rose ", [LEAF]: "leaf ", [PAPER]: "paper ",
+  [RIBBON]: (card.to || "for you") + " ", [POLLEN]: "pollen ", [FLY]: "morpho fly ", [DUST]: "fly ", [STEM]: "lily ", [BUD]: "bud ", [CARD]: (card.to || "for you") + " ", [GOLD]: "with love ", [NAME]: "█", [HEART]: "love ",
+});
+
+/* ───────── Geometry ───────── */
+const DOME = [0, 0.3, 0];
+function makeMesh() { return { v: [], i: [] }; }
+// A curved sheet: fn(u, v) → [x, y, z, texU, texV]. Vertex = pos3 normal3 uv2 seed mat birth centre3
+function sheet(m, nu, nv, fn, { mat, seed = 0, birth = 0, slope = 0, centre = null }) {
+  const P = [], base = m.v.length / 14;
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) P.push(fn(i / nu, j / nv));
+  const at = (i, j) => P[clamp(j, 0, nv) * (nu + 1) + clamp(i, 0, nu)];
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    const p = at(i, j), n = norm(cross(add(at(i + 1, j), at(i - 1, j), -1), add(at(i, j + 1), at(i, j - 1), -1)));
+    const c = centre || p;
+    m.v.push(p[0], p[1], p[2], n[0], n[1], n[2], p[3], p[4], seed, mat, birth + slope * j / nv, c[0], c[1], c[2]);
+    if (i < nu && j < nv) { const a = base + j * (nu + 1) + i, b = a + nu + 1; m.i.push(a, a + 1, b, b, a + 1, b + 1); }
+  }
+}
+function frame(origin, dir, spin) {
+  const d = norm(dir), a0 = norm(cross(Math.abs(d[1]) > .95 ? [1, 0, 0] : [0, 1, 0], d)), b0 = cross(d, a0);
+  const c = Math.cos(spin), s = Math.sin(spin), a = add([a0[0] * c, a0[1] * c, a0[2] * c], b0, s), b = cross(d, a);
+  return (x, y, h) => [origin[0] + a[0] * x + b[0] * y + d[0] * h, origin[1] + a[1] * x + b[1] * y + d[1] * h, origin[2] + a[2] * x + b[2] * y + d[2] * h];
+}
+function tube(m, F, path, radius, o) {
+  sheet(m, 5, 8, (u, v) => {
+    const p = path(v), a = u * TAU, r = radius(v);
+    return [...F(p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r, p[2]), u, v];
+  }, o);
+}
+function lily(m, origin, dir, spin, L, birth) {
+  const F = frame(origin, dir, spin), centre = origin;
+  for (let k = 0; k < 6; k++) {
+    const inner = k % 2 === 0, W = L * (inner ? .235 : .16), ang = k * TAU / 6 + (rnd() - .5) * .16, ph = rnd() * 6;
+    const ca = Math.cos(ang), sa = Math.sin(ang), sway = (rnd() - .5) * .16 * L;
+    // The midrib leaves the throat as a trumpet, opens flat, then rolls back past itself
+    const start = .5 + rnd() * .1, roll = 2.15 + rnd() * .65, N = 40, line = [[.03 * L, 0, start]];
+    for (let i = 1; i <= N; i++) { const t = i / N, a = start + roll * Math.pow(t, 1.55), q = line[i - 1]; line.push([q[0] + Math.sin(a) * L / N, q[1] + Math.cos(a) * L / N, a]); }
+    sheet(m, 12, 24, (u, t) => {
+      const s = u * 2 - 1, [r0, h0, a] = line[Math.round(t * N)] && (() => { const x = t * N, i = Math.min(N - 1, Math.floor(x)), f = x - i; return line[i].map((v, j) => mix(v, line[i + 1][j], f)); })();
+      const w = W * Math.pow(Math.sin(Math.PI * Math.pow(mix(.035, 1, t), .9)), .85) + .004;
+      const cup = w * s * s * mix(.75, -.45, smooth(.15, .85, t));
+      const ruffle = Math.sin(t * 17 + ph + (s > 0 ? 1.7 : 0)) * .032 * L * Math.pow(Math.abs(s), 2.5) * smooth(.15, .45, t) * smooth(1, .85, t);
+      const groove = -.022 * L * Math.exp(-s * s * 26) * smooth(1, .5, t);
+      const o = cup + ruffle + groove, r = r0 - Math.cos(a) * o, h = h0 + Math.sin(a) * o, side = s * w + sway * t * t;
+      return [...F(r * ca - side * sa, r * sa + side * ca, h - (inner ? 0 : .012)), s, t];
+    }, { mat: LILY, seed: k * .17 + ph, birth, centre });
+  }
+  for (let k = 0; k < 6; k++) {
+    const a = k * TAU / 6 + .4 + rnd() * .25, R = L * (.25 + rnd() * .08), H = L * (.5 + rnd() * .08);
+    const path = t => [Math.cos(a) * R * Math.pow(t, 1.8), Math.sin(a) * R * Math.pow(t, 1.8), H * t];
+    tube(m, F, path, () => .0095, { mat: STEM, seed: .2, birth: birth + .5, centre });
+    const e = path(1), tx = -Math.sin(a), ty = Math.cos(a);
+    sheet(m, 6, 6, (u, v) => {
+      const th = v * Math.PI, q = Math.sin(th) * .02, l = Math.cos(th) * .058, b = u * TAU;
+      return [...F(e[0] + tx * l + Math.cos(a) * Math.cos(b) * q, e[1] + ty * l + Math.sin(a) * Math.cos(b) * q, e[2] + Math.sin(b) * q), u, v];
+    }, { mat: POLLEN, seed: k, birth: birth + .7, centre });
+  }
+  tube(m, F, t => [.05 * t * t, .03 * t, L * .6 * t], t => t > .86 ? .03 : .013, { mat: STEM, seed: .9, birth: birth + .5, centre });
+}
+// A closed lily bud on its own stem
+function bud(m, from, dir, len, blush, birth) {
+  const F = frame(from, dir, rnd() * TAU), stem = .34;
+  tube(m, F, t => [.05 * Math.sin(t * 3), 0, t * stem], () => .02, { mat: BUD, seed: 0, birth, centre: from });
+  sheet(m, 18, 18, (u, v) => {
+    const a = u * TAU, r = .098 * Math.pow(Math.sin(Math.PI * Math.pow(mix(.04, .985, v), .8)), .8) * (1 + .13 * Math.cos(a * 3)), bend = .07 * v * v;
+    return [...F(Math.cos(a) * r + bend, Math.sin(a) * r, stem - .02 + v * len), u, v];
+  }, { mat: BUD, seed: 1 + blush, birth: birth + .3, centre: from });
+}
+function rose(m, origin, dir, spin, R, mat, birth) {
+  const F = frame(origin, dir, spin), n = 25;
+  for (let k = 0; k < n; k++) {
+    const q = k / (n - 1), a0 = k * GOLDEN, span = mix(1.9, .82, Math.sqrt(q)), wob = rnd() * 6;
+    const top = R * (.07 + .86 * Math.pow(q, .85)), H = R * mix(.98, .42, q * q), curl = R * .2 * smooth(.15, .8, q);
+    sheet(m, 10, 8, (u, v) => {
+      const s = u * 2 - 1, e = v * (1 - .22 * Math.pow(Math.abs(s), 3)), lip = smooth(.7, 1, e);
+      const r = mix(R * .04, top, Math.pow(e, .75)) + curl * lip + .018 * R * Math.sin(s * 5 + wob) * v;
+      const h = H * Math.sin(Math.min(1, e * 1.08) * Math.PI / 2) - curl * .75 * lip * lip - R * .18;
+      const a = a0 + s * span * (1 - .1 * v);
+      return [...F(Math.cos(a) * r, Math.sin(a) * r, h), s, v];
+    }, { mat, seed: q, birth, centre: origin });
+  }
+}
+function leaf(m, origin, dir, spin, L, birth) {
+  const F = frame(origin, dir, spin);
+  sheet(m, 6, 12, (u, t) => {
+    const s = u * 2 - 1, w = L * .2 * Math.pow(Math.sin(Math.PI * Math.pow(t, .8)), .9);
+    return [...F(L * t, s * w, L * (.45 * t - .4 * t * t) + Math.abs(s) * w * .35), s, t];
+  }, { mat: LEAF, seed: rnd(), birth, centre: origin });
+}
+function dirs(n, minCos, offset) {
+  return Array.from({ length: n }, (_, i) => {
+    const y = mix(.985, minCos, (i + .3) / n), r = Math.sqrt(1 - y * y), a = i * GOLDEN + offset;
+    return [Math.sin(a) * r, y, Math.cos(a) * r];
+  });
+}
+const WIDE = 1.17; // the flowers form a low, wide dome
+const place = (d, r) => [d[0] * r * WIDE, DOME[1] + d[1] * r, d[2] * r * WIDE];
+function curve(T, x) { // smooth curve through evenly spaced values
+  const n = T.length - 1, i = Math.min(n - 1, Math.floor(x * n)), f = x * n - i, g = j => T[clamp(j, 0, n)];
+  const a = g(i - 1), b = g(i), c = g(i + 1), d = g(i + 2);
+  return b + .5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+}
+function bouquet() {
+  const m = makeMesh();
+  sheet(m, 24, 12, (u, v) => {
+    const a = u * TAU, t = v * 1.9, d = [Math.sin(a) * Math.sin(t), Math.cos(t), Math.cos(a) * Math.sin(t)];
+    return [...place(d, .84), u * 9, v * 6];
+  }, { mat: LEAF, seed: .1, birth: 1.9 });
+  const ringOf = (n, y, turn) => Array.from({ length: n }, (_, k) => { const a = turn + k * TAU / n, h = y + (k % 2) * .07, q = Math.sqrt(1 - h * h); return [Math.sin(a) * q, h, Math.cos(a) * q]; });
+  const lilies = [...ringOf(5, .47, -.12), ...ringOf(3, .8, .5), [.05, .998, -.05]];
+  const kept = d => Math.max(...lilies.map(l => dot(l, d))) < .982;
+  let r = 0;
+  for (const d of dirs(66, -.14, 1.2)) if (kept(d)) {
+    rose(m, place(d, .9), d, rnd() * TAU, .29 + rnd() * .05, r % 5 < 2 ? CREAM : ROSE, 2 + r * .03); r++;
+  }
+  dirs(40, -.05, 2.4).forEach((d, i) => leaf(m, place(d, .92), d, rnd() * TAU, .42 + rnd() * .14, 2.2 + i * .02));
+  lilies.forEach((d, i) => {
+    const tilt = norm([d[0] + (rnd() - .5) * .3, d[1] + .1, d[2] + (rnd() - .5) * .3]);
+    lily(m, place(d, 1.02), tilt, i * 1.7 + .4, .78 + rnd() * .12, 3 + (lilies.length - i) * .15);
+  });
+  [[.95, .5], [1.6, .95], [2.7, .55], [3.9, 1.1], [4.75, .6], [5.35, .85]].forEach(([a, up], i) => {
+    const d = norm([Math.sin(a), up, Math.cos(a)]);
+    bud(m, place(d, 1.02), norm([d[0], d[1] + .25, d[2]]), .5 + rnd() * .12, i % 2, 3.4 + i * .12);
+  });
+
+  // white wrapping: wide overlapping sheets with a soft rolled edge
+  const RR = [.2, .56, .96, 1.3, 1.5, 1.66, 1.82], YY = [-1.42, -1.02, -.58, -.12, .27, .53, .5];
+  for (const [ring, count, half, grow] of [[0, 6, .74, .0], [1, 7, .66, .07]]) for (let k = 0; k < count; k++) {
+    const mid = (k + ring * .5) * TAU / count, ph = rnd() * 6, big = (rnd() - .4) * .12, lean = rnd() < .5 ? -1 : 1;
+    sheet(m, 34, 34, (u, v) => {
+      const x = u * 2 - 1, reach = 1 - .15 * Math.pow(Math.abs(x), 5) - .05 * (1 + Math.sin(x * 3 + ph)), s = v * reach, open = smooth(.35, 1, s);
+      const wave = Math.sin(x * 3.1 + ph) * .15 + Math.sin(x * 7 + ph * 2) * .035, pleat = (Math.sin(x * 11 + ph) * .06 + Math.sin(x * 19 + ph) * .025) * (1 - smooth(.3, .95, s));
+      const rad = curve(RR, s) * (1 + pleat) + open * (grow + big + .07 * x * lean + wave * .55), a = mid + x * half * (1 - .06 * open);
+      const y = curve(YY, s) + open * (wave + big - ring * .09) - .07 * smooth(.86, 1, s) * (1 + Math.sin(x * 4 + ph));
+      return [Math.sin(a) * rad, y, Math.cos(a) * rad, u, v];
+    }, { mat: PAPER, seed: ring, birth: .3 + ring * .3 + k * .05, slope: 1.6 });
+  }
+  // the loose skirt of paper under the ribbon
+  for (let k = 0; k < 7; k++) {
+    const mid = k * TAU / 7 + .2, ph = rnd() * 6, long = .86 + rnd() * .22, slant = (rnd() - .5) * .34, out = (k % 2) * .05;
+    sheet(m, 26, 18, (u, v) => {
+      const x = u * 2 - 1, a = mid + x * .62, f = Math.sin(x * 9 + ph) * .5 + Math.sin(x * 4 + ph);
+      const rad = .2 + .5 * Math.pow(v, .85) + out * v + f * .05 * smooth(0, .4, v);
+      return [Math.sin(a) * rad, -1.42 - v * (long + slant * x - .1 * Math.pow(Math.abs(x), 3)), Math.cos(a) * rad, u, v * .96];
+    }, { mat: PAPER, seed: 2, birth: .2, slope: 1 });
+  }
+
+  // satin ribbon — woven from the recipient's name
+  const b0 = 2.5, knot = [0, -1.42, .33];
+  sheet(m, 48, 4, (u, v) => { const a = u * TAU, R = .262 + .012 * Math.sin(v * Math.PI); return [Math.sin(a) * R, -1.5 + v * .16, Math.cos(a) * R, 0, v]; }, { mat: RIBBON, birth: b0 });
+  for (const sd of [-1, 1]) {
+    const dx = sd * .8, dy = sd > 0 ? -.5 : -.36, len = sd > 0 ? .66 : .56;
+    sheet(m, 6, 30, (u, t) => {
+      const s = u * 2 - 1, x = Math.sin(Math.PI * t), w = s * .115 * (.35 + .65 * Math.pow(Math.abs(Math.sin(TAU * t)), .7));
+      return [knot[0] + dx * len * x - dy * w * sd, knot[1] + dy * len * x + Math.abs(dx) * w, knot[2] + .12 * Math.sin(TAU * t) + .3 * x, s, t];
+    }, { mat: RIBBON, seed: sd, birth: b0 + .3, centre: knot });
+    sheet(m, 6, 30, (u, t) => {
+      const s = u * 2 - 1, L = sd > 0 ? .84 : .95;
+      return [knot[0] + sd * (.04 + .16 * t + .035 * Math.sin(t * 8)) + s * .085, knot[1] - L * t + s * sd * .05 * smooth(.85, 1, t), knot[2] + .07 + .52 * Math.pow(t, .8) + .035 * Math.sin(t * 9 + sd), s, t];
+    }, { mat: RIBBON, seed: sd + 3, birth: b0 + .5, centre: knot });
+  }
+  sheet(m, 12, 8, (u, v) => { const a = u * TAU, t = v * Math.PI; return [knot[0] + Math.sin(t) * Math.cos(a) * .08, knot[1] + Math.cos(t) * .085, knot[2] + .06 + Math.sin(t) * Math.sin(a) * .06, 0, v]; }, { mat: RIBBON, birth: b0 + .2, centre: knot });
+  return m;
+}
+// The florist's card on a gold pick. It turns to face the viewer (see frameDraw)
+const CARD_AT = [.16, 1.2, -.22];
+function nameCard() {
+  const m = makeMesh(), F = (x, y, h) => [x, y, h], centre = [0, -.4, 0];
+  sheet(m, 4, 4, (u, v) => [(u - .5) * 1.16 + (v - .1) * .07, .7 + v * .8 - (u - .5) * .07, .02 - v * .05, u, v], { mat: CARD, birth: 4.1, centre });
+  sheet(m, 5, 10, (u, v) => { const a = u * TAU; return [Math.cos(a) * .013, mix(-.5, .8, v), Math.sin(a) * .013, u, v]; }, { mat: GOLD, birth: 3.9, centre });
+  sheet(m, 5, 24, (u, v) => { const a = u * TAU, b = v * TAU, r = .085 + Math.cos(a) * .013; return [Math.sin(b) * r, .79 + Math.cos(b) * r, .05 + Math.sin(a) * .013, u, v]; }, { mat: GOLD, birth: 4.1, centre });
+  return m;
+}
+// What is printed on it: the name on up to three lines, or an initial when a word is too long to read
+function paintCard() {
+  const cv = document.createElement("canvas"); cv.width = 742; cv.height = 512; const x = cv.getContext("2d");
+  let lines = (card.to || "for you").split(/\s+/);
+  if (lines.length > 3 || lines.some(w => Array.from(w).length > 8)) lines = [Array.from(lines[0])[0].toUpperCase()];
+  x.fillStyle = "#000"; x.fillRect(0, 0, 742, 512); x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "alphabetic";
+  const font = n => `bold ${n}px ui-monospace, Menlo, Consolas, monospace`; x.font = font(100);
+  const wide = Math.max(...lines.map(w => x.measureText(w).width)), size = Math.min(100 * 670 / wide, 340 / lines.length / .95, 250);
+  x.font = font(size); x.strokeStyle = "#fff"; x.lineWidth = size * .045; x.lineJoin = "round";
+  lines.forEach((w, i) => { const y = 225 + (i - (lines.length - 1) / 2) * size * .98 + size * .33; x.fillText(w, 371, y); x.strokeText(w, 371, y); });
+  return cv;
+}
+function butterfly() {
+  const m = makeMesh();
+  for (const sd of [-1, 1]) for (const hind of [0, 1])
+    sheet(m, 14, 8, (u, v) => {
+      const a = hind ? mix(-1.35, .12, u) : mix(-.02, 1.08, u);
+      const R = hind ? .25 * (.72 + .28 * Math.sin(u * Math.PI) + .05 * Math.sin(u * 16)) : .36 * (.62 + .38 * Math.pow(u, .8)) * (1 - .22 * smooth(.85, 1, u));
+      return [sd * (.012 + Math.cos(a) * R * v), hind * -.006, Math.sin(a) * R * v, u, v];
+    }, { mat: FLY, seed: hind });
+  sheet(m, 6, 8, (u, v) => { const a = u * TAU, r = .018 * Math.sin(v * Math.PI); return [Math.cos(a) * r, Math.sin(a) * r + .006, mix(-.14, .14, v), 0, 2]; }, { mat: FLY });
+  return m;
+}
+
+// Half a puffy heart, smooth or with a jagged edge. Both jagged halves share the same zigzag seam, so together they look whole
+function halfHeart(sd, jag) {
+  const m = makeMesh();
+  sheet(m, 40, 16, (u, v) => {
+    const t = u * Math.PI, q = Math.sin(mix(.015, 1, v) * Math.PI / 2), cx = Math.pow(Math.sin(t), 3) * 16;
+    const cy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t), y = mix(-2, cy, q) / 16 + .16;
+    const zig = (Math.abs((((y * 2.6) % 1) + 1) % 1 - .5) * 4 - 1) * jag, x = sd * cx * q / 16;
+    return [x + zig * Math.exp(-x * x * 22), y, .5 * Math.sqrt(1 - q * q * .999), x + 2, y + 2];
+  }, { mat: HEART, seed: 0 });
+  return m;
+}
+
+/* ───────── Shaders ───────── */
+const VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aUV;
+layout(location=3) in vec3 aS; layout(location=4) in vec3 aC;
+uniform mat3 uR, uM; uniform vec3 uO, uT; uniform vec4 uProj; uniform float uTime, uFlap, uPt;
+out vec3 vN, vW, vV; out vec2 vUV; out float vSeed, vG; flat out float vMat;
+void main(){
+  float g = clamp((uTime - aS.z) / 1.3, 0., 1.), e = 1. - pow(1. - g, 3.);
+  vec3 p = aC + (aP - aC) * e, n = aN;
+  if (uFlap > -9.) { float s = sign(p.x), c = cos(uFlap), k = sin(uFlap), x = abs(p.x); p = vec3(s*x*c, p.y + x*k, p.z); n = vec3(-s*k, c, 0.); }
+  p = uM * p + uO; vW = p; vN = uR * uM * n;
+  vec3 v = uR * (p - uT); v.z -= 8.; vV = v;
+  gl_Position = vec4(v.x*uProj.x - v.z*uProj.z, v.y*uProj.y - v.z*uProj.w, (-v.z - 8.)/5. * -v.z, -v.z);
+  gl_PointSize = uPt; vUV = aUV; vSeed = aS.x; vMat = aS.y; vG = g;
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec3 vN, vW, vV; in vec2 vUV; in float vSeed, vG; flat in float vMat; out vec4 o;
+uniform float uTime; uniform sampler2D uName; uniform float uPale;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main(){
+  if (vG < 1. && h(floor(vUV * vec2(70., 60.)) + floor(vSeed * 9.)) > vG * 1.15) discard;
+  int m = int(vMat + .5); float s = vUV.x, t = vUV.y, a = abs(s); vec3 c = vec3(1.); float gloss = .12, thru = .3;
+  if (m == 1) {
+    c = mix(vec3(.93,.16,.43), vec3(1.,.46,.66), smoothstep(.05,.6,a));
+    c = mix(c, vec3(1.,.95,.96), smoothstep(.58,.92, a + .30*smoothstep(.62,1.,t)));
+    c = mix(c, vec3(.72,.03,.24), exp(-s*s*90.) * smoothstep(.95,.3,t) * .6);
+    c = mix(vec3(.83,.88,.55), c, smoothstep(.03,.2,t));
+    vec2 q = vec2(s*4.5, t*17.) + vSeed, f = fract(q) - .5; float k = h(floor(q));
+    c = mix(c, vec3(.45,.01,.13), step(.4,k) * smoothstep(.36,.2,length(f + (k-.5)*.3)) * smoothstep(.1,.18,t) * smoothstep(.66,.45,t) * step(a,.72));
+    c *= .93 + .07*sin(s*34.); gloss = .28;
+  } else if (m == 2 || m == 3) {
+    vec3 d = m == 2 ? vec3(.80,.28,.34) : vec3(.84,.68,.48), l = m == 2 ? vec3(1.,.62,.64) : vec3(1.,.94,.84);
+    float j = fract(vSeed*24.*.618); c = mix(d*.72, l*(.78 + .3*j), smoothstep(.45,.97, t - .10*a*a)); c = mix(c, l*1.25, smoothstep(.9,1.,t)*.75);
+  } else if (m == 4) {
+    c = mix(vec3(.07,.20,.10), vec3(.22,.42,.20), .5 + .5*sin(t*30. + a*9.)*.5); c = mix(c, vec3(.4,.55,.3), exp(-s*s*120.)*.6);
+  } else if (m == 5) {
+    c = mix(vec3(.74,.70,.74), vec3(.90,.88,.90), smoothstep(.0,.7,t)); c = mix(c, vec3(1.), smoothstep(.955,.985,t)*.6);
+    gloss = .06; thru = .5;
+  } else if (m == 6) { c = mix(vec3(.74,.13,.30), vec3(.93,.30,.47), .5 + .5*sin(t*11. + s)); c = mix(c, vec3(1.,.62,.72), smoothstep(.8,.95,a)*step(a,1.01)); gloss = .5; }
+  else if (m == 12) {
+    vec2 q = (abs(vUV - .5) - .5) * vec2(1.16,.8) + .05; if (length(max(q,0.)) > .05) discard;
+    c = mix(vec3(.50,.07,.17), vec3(.60,.11,.22), t); float w = textureLod(uName, vec2(s,1.-t), 1.).r; c = mix(c, vec3(.92,.84,.82), w); gloss = .0; if (w > .5) m = 14;
+  } else if (m == 15) { c = mix(vec3(.80,.05,.24), vec3(1.,.30,.48), smoothstep(1.2,2.8,t)); c = mix(c, vec3(.44,.34,.39), uPale*.8); gloss = .75*(1.-uPale*.7); }
+  else if (m == 13) { c = vec3(.93,.70,.36); gloss = .6; }
+  else if (m == 11) { float rib = .5 + .5*cos(s*18.85); c = mix(vec3(.38,.56,.20), vec3(.80,.88,.56), rib*.8*smoothstep(0.,.3,t)); if (vSeed > 1.5) c = mix(c, vec3(.97,.62,.70), smoothstep(.15,.75,t)*.75); if (vSeed < .5) c = vec3(.30,.48,.18); gloss = .25; }
+  else if (m == 7) c = mix(vec3(.55,.18,.03), vec3(.93,.45,.10), .5 + .5*sin(t*12.));
+  else if (m == 8) {
+    c = mix(vec3(.02,.16,.62), vec3(.16,.62,1.), smoothstep(.05,.7,t)); c = mix(c, vec3(.55,.9,1.), smoothstep(.5,.72,t)*smoothstep(.86,.72,t)*.6);
+    c = mix(c, vec3(.03,.03,.07), smoothstep(.8,.9,t)); c = mix(c, vec3(.9,.96,1.), step(.92,t)*step(t,1.)*step(.55, sin(s*34.)));
+    c = mix(c, vec3(.02,.05,.15), smoothstep(.93,1.,abs(sin(s*13.)))*.7); if (t > 1.5) c = vec3(.10,.08,.12); gloss = .7;
+  } else if (m == 9) { o = vec4(mix(vec3(.1,.35,.95), vec3(.6,.9,1.), h(vUV)) * vSeed, 9./255.); return; }
+  else c = vSeed > .5 && t > .84 ? vec3(.55,.18,.36) : vec3(.80,.88,.58);
+
+  vec3 N = normalize(vN), V = normalize(-vV); if (dot(N,V) < 0.) N = -N;
+  vec3 L = normalize(vec3(-.45,.85,.7)), L2 = normalize(vec3(.9,.1,.35)); float d = dot(N,L);
+  float lit = .27 + .82*max(d,0.) + thru*pow(max(-d,0.),.8)*.6 + .22*max(dot(N,L2),0.);
+  if (m != 5 && m != 6 && m != 8 && m < 11) lit *= mix(.12, 1., smoothstep(.76, 1.2, length(vW - vec3(0.,.3,0.))));
+  if (m == 5) lit = (lit*.86 + .2) * mix(.98, .9, smoothstep(-1.3,.3,vW.y)) * mix(.7, 1., smoothstep(.0,.35, abs(dot(N,V)) + .15));
+  if (m == 8) lit = .75 + .4*max(d,0.);
+  if (m == 12 || m == 14) lit = .92 + .12*max(d,0.);
+  c = c*lit + gloss*pow(max(dot(N, normalize(L+V)),0.), 26.);
+  o = vec4(pow(clamp(c,0.,1.), vec3(.9)), float(m)/255.);
+}`;
+const QVS = `#version 300 es
+void main(){ gl_Position = vec4(vec2((gl_VertexID<<1)&2, gl_VertexID&2)*2.-1., 0., 1.); }`;
+// Turns the small colour render into a page of coloured letters
+const QFS = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D uScene, uAtlas, uWords; uniform vec2 uRes, uCell, uGrid, uAtlasN; uniform float uLen[16], uInk; out vec4 o;
+void main(){
+  vec2 q = (gl_FragCoord.xy - uRes*.5) / uCell, id = floor(q), f = q - id; ivec2 b = ivec2(id + uGrid*.5) * ivec2(2,3);
+  vec3 c = vec3(0.); float n = 0.; int mat = 0;
+  for (int y=0; y<3; y++) for (int x=0; x<2; x++) { vec4 s = texelFetch(uScene, b + ivec2(x,y), 0); if (s.a > 0.) { c += s.rgb; n += 1.; int k = int(s.a*255.+.5); if (mat == 0 || y == 1) mat = k; } }
+  vec3 bg = vec3(.020,.012,.016);
+  if (n < 1.5) { o = vec4(bg,1.); return; }
+  c /= n; float len = uLen[mat], row = -id.y;
+  float w = mod(id.x + floor(fract(sin(row*12.9898)*43758.5)*len), len);
+  float g = floor(texelFetch(uWords, ivec2(int(w), mat), 0).r*255.+.5);
+  vec2 cell = vec2(mod(g,16.), floor(g/16.)); vec2 uv = (cell + vec2(f.x, 1.-f.y)) / uAtlasN;
+  float ink = textureLod(uAtlas, uv, max(0., log2(80./uCell.y))).r;
+  vec3 col = mix(c*mix(.62,.34,uInk), min(c*1.28 + .03, 1.), clamp(ink*1.15,0.,1.));
+  o = vec4(mix(bg, col, smoothstep(0.,4.,n)), 1.);
+}`;
+
+/* ───────── WebGL ───────── */
+const canvas = $("c"), gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+if (!gl) { $("card").classList.add("show"); $("msg").textContent += "\n\n(This browser can't draw the bouquet. Try a current version of Chrome, Safari or Firefox.)"; }
+else start();
+
+function start() {
+  const program = (v, f) => {
+    const p = gl.createProgram();
+    for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) {
+      const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      gl.attachShader(p, sh);
+    }
+    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n.replace("[0]", "")] = gl.getUniformLocation(p, n); }
+    return { p, u };
+  };
+  const scene = program(VS, FS), page = program(QVS, QFS);
+  const upload = (verts, idx, usage = gl.STATIC_DRAW) => {
+    const vao = gl.createVertexArray(), vb = gl.createBuffer(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, verts, usage);
+    [[3, 0], [3, 3], [2, 6], [3, 8], [3, 11]].forEach(([n, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 56, o * 4); });
+    if (idx) { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); }
+    gl.bindVertexArray(null); return { vao, vb, n: idx ? idx.length : 0 };
+  };
+  const send = m => upload(new Float32Array(m.v), new Uint32Array(m.i));
+  const flowers = send(bouquet()), wings = send(butterfly()), pick = send(nameCard()), halves = [[-1, .085], [1, .085], [-1, 0], [1, 0]].map(h => send(halfHeart(...h)));
+  const DN = 700, dustData = new Float32Array(DN * 14), dust = upload(dustData, null, gl.DYNAMIC_DRAW);
+  const motes = Array.from({ length: DN }, () => ({ life: 0, p: [0, 0, 0], v: [0, 0, 0], r: Math.random() })); let nextMote = 0;
+
+  const tex = (unit, filter) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, unit % 2 ? gl.LINEAR : gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
+  const sceneTex = tex(0, gl.NEAREST); tex(1, gl.LINEAR_MIPMAP_LINEAR); tex(2, gl.NEAREST); tex(3, gl.LINEAR_MIPMAP_LINEAR);
+  const fbo = gl.createFramebuffer(), depth = gl.createRenderbuffer(); let fw = 0, fh = 0;
+
+  const lens = new Float32Array(16).fill(1); let atlasRows = 1;
+  function letters() {
+    const words = wordsFor(), set = [" "], table = new Uint8Array(64 * 16 * 4);
+    for (const k in words) {
+      const chars = Array.from(words[k]).slice(0, 64); lens[k] = chars.length;
+      chars.forEach((ch, i) => { let g = set.indexOf(ch); if (g < 0) g = set.push(ch) - 1; table[(k * 64 + i) * 4] = g; });
+    }
+    atlasRows = Math.ceil(set.length / 16);
+    const cv = document.createElement("canvas"); cv.width = 768; cv.height = 80 * atlasRows; const x = cv.getContext("2d");
+    x.fillStyle = "#000"; x.fillRect(0, 0, cv.width, cv.height); x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "alphabetic";
+    x.font = "bold 74px ui-monospace, Menlo, Consolas, monospace";
+    set.forEach((ch, g) => x.fillText(ch, (g % 16) * 48 + 24, (g >> 4) * 80 + 60, 46));
+    gl.activeTexture(gl.TEXTURE1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.activeTexture(gl.TEXTURE2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 16, 0, gl.RGBA, gl.UNSIGNED_BYTE, table);
+    gl.activeTexture(gl.TEXTURE3); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paintCard()); gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  letters();
+
+  /* view + input */
+  const ZMAX = 4.2, YAW0 = still ? 0 : -1.1, view = { yaw: YAW0, pitch: .42, vy: 0, zoom: 1, want: 1 };
+  let clock = still ? 20 : 0, last = 0, touched = -9;
+  const setZoom = z => { view.want = clamp(z, 1, ZMAX); const near = view.want > 1.25; document.body.classList.toggle("near", near); $("closer").textContent = near ? "Step back" : "Look closer"; reveal(); };
+  const reveal = () => $("card").classList.toggle("show", !locked && clock > 5 && view.want <= 1.25);
+  const pts = new Map(); let pinch = 0;
+  canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; view.vy = 0; });
+  canvas.addEventListener("pointermove", e => {
+    const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]); touched = clock;
+    if (pts.size === 1) { const k = .0075 / Math.sqrt(view.zoom); view.yaw += dx * k; view.vy = clamp(dx * k * 60, -5, 5); view.pitch = clamp(view.pitch + dy * k, -.25, 1.15); }
+    else { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) setZoom(view.want * d / pinch); pinch = d; }
+  });
+  for (const t of ["pointerup", "pointercancel"]) canvas.addEventListener(t, e => { pts.delete(e.pointerId); pinch = 0; });
+  canvas.addEventListener("wheel", e => { e.preventDefault(); setZoom(view.want * Math.exp(-clamp(e.deltaY, -80, 80) * .004)); }, { passive: false });
+  canvas.addEventListener("dblclick", () => setZoom(view.want > 1.25 ? 1 : 3.4));
+  canvas.addEventListener("keydown", e => {
+    const k = { ArrowLeft: [-.15, 0], ArrowRight: [.15, 0], ArrowUp: [0, -.1], ArrowDown: [0, .1] }[e.key];
+    if (k) { view.yaw += k[0]; view.pitch = clamp(view.pitch + k[1], -.25, 1.15); touched = clock; e.preventDefault(); }
+    if (e.key === "+" || e.key === "=") setZoom(view.want * 1.3); if (e.key === "-") setZoom(view.want / 1.3);
+  });
+  $("closer").onclick = () => setZoom(view.want > 1.25 ? 1 : 3.4);
+
+  window.regift = () => { letters(); if (!still) { clock = 0; touched = -9; } view.yaw = YAW0; view.vy = 0; view.pitch = .42; setZoom(1); };
+
+  /* butterfly path: rises around the paper, circles the flowers, then rests on them */
+  const perch = place(norm([.55, .78, .5]), 1.36);
+  function flight(t) {
+    const rise = smooth(0, 3.6, t), a = t * mix(2.3, .8, smooth(2, 6, t)) + 2.2, r = mix(1.1, 1.66, rise) + .4 * Math.sin(Math.PI * rise) + .14 * Math.sin(t * 1.3);
+    const orbit = [Math.sin(a) * r, mix(-1.7, .95, rise) + .34 * Math.sin(t * .9), Math.cos(a) * r];
+    const c = (t - 8) % 26, w = locked || t < 8 ? 0 : smooth(0, 3, c) * (1 - smooth(15, 18, c));
+    return { p: orbit.map((x, i) => mix(x, perch[i], w)), w };
+  }
+
+  /* the PIN's answer: a beating heart, or a breaking one */
+  const LOVE = 2.5, BLOOM = still ? 1 : 1.75, BREAK = 2.5;
+  let heart = null;
+  const minis = Array.from({ length: 16 }, (_, i) => ({ a: i * GOLDEN, d: .75 + Math.random() * .75, k: .1 + Math.random() * .11, s: Math.random() * .3, w: Math.random() * 6 }));
+  window.playHeart = mode => { heart = { mode, t: 0 }; return mode === "love" ? BLOOM : 0; }; // seconds until the bouquet should start
+  function drawHeart(dt, u, W, H, sx, sy) {
+    if (!heart) return;
+    const t = heart.t += dt, love = heart.mode === "love"; if (t > (love ? LOVE : BREAK)) { heart = null; return; }
+    // the happy heart fills the middle of the screen; the broken one sits above the PIN field
+    const w = innerWidth, h = innerHeight, free = Math.max(120, $("lock").offsetTop), S = love ? Math.min(w * .3, h * .2, 190) : Math.min(w * .22, free * .36, 120);
+    const oy = love ? .04 : 1 - free / h * 1.04;
+    gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix3fv(u.uR, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform3f(u.uT, 0, 0, 0); gl.uniform1f(u.uFlap, -10);
+    gl.uniform4f(u.uProj, 16 * S / w * sx, 16 * S / h * sy, 0, oy * sy);
+    const half = (i, x, y, a, k, show) => {
+      const c = Math.cos(a) * k, s = Math.sin(a) * k; gl.uniform1f(u.uTime, 1.3 * clamp(show));
+      gl.uniformMatrix3fv(u.uM, false, [c, s, 0, -s, c, 0, 0, 0, k]); gl.uniform3f(u.uO, x, y, 0);
+      gl.bindVertexArray(halves[i].vao); gl.drawElements(gl.TRIANGLES, halves[i].n, gl.UNSIGNED_INT, 0);
+    };
+    const whole = (...p) => { half(2, ...p); half(3, ...p); };
+    const pop = still ? 1 : (x => 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2))(clamp(t / .4)), end = love ? smooth(1.55, 2.2, t) : smooth(1.45, 2.4, t);
+    if (love) {
+      gl.uniform1f(u.uPale, 0);
+      const beat = still ? 0 : Math.exp(-Math.pow((t - .68) / .09, 2)) * .17 + Math.exp(-Math.pow((t - .9) / .08, 2)) * .1 + Math.exp(-Math.pow((t - 1.4) / .1, 2)) * .2;
+      whole(0, 0, 0, pop * (1 + beat) + (still ? 0 : end * .7), 1 - end);
+      if (!still) for (const q of minis) {
+        const e = clamp((t - .62 - q.s) / 1.5); if (e <= 0) continue;
+        const r = q.d * 1.7 * (1 - Math.pow(1 - e, 3)); whole(Math.cos(q.a) * r * .8, Math.sin(q.a) * r * .8 + e * e * .7, Math.sin(t * 3 + q.w) * .3, q.k * Math.min(1, e * 6), (1 - e) * 2.4);
+      }
+    } else {
+      const crack = still ? 1 : smooth(.6, .72, t), fall = still ? 0 : Math.pow(clamp((t - 1.15) / 1.25), 2);
+      const shake = still ? 0 : Math.sin(t * 58) * .045 * smooth(.3, .4, t) * (1 - smooth(.6, .75, t)); gl.uniform1f(u.uPale, still ? .6 : smooth(.6, 1.5, t));
+      for (const i of [0, 1]) { const sd = i ? 1 : -1; half(i + (crack > 0 ? 0 : 2), shake + sd * (crack * .15 + fall * .42), -fall * (i ? 1.15 : .9), -sd * (crack * .15 + fall * .85), pop, 1 - end); }
+    }
+  }
+
+  function frameDraw(ms) {
+    requestAnimationFrame(frameDraw);
+    const dt = Math.min(.05, (ms - last) / 1000 || 0); last = ms; clock += dt; reveal();
+    view.zoom += (view.want - view.zoom) * (still ? 1 : 1 - Math.exp(-dt * 4.5));
+    if (!pts.size) { view.yaw += view.vy * dt; view.vy *= Math.exp(-dt * 3); if (!still && clock - touched > 1.5) view.yaw += dt * .16 / view.zoom; }
+
+    const dpr = Math.min(devicePixelRatio || 1, 2.5), W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    const z = smooth(1, 3, view.zoom), tall = W < H, asp = W / H;
+    const ch = (tall ? 4.1 : 5) * Math.pow(view.zoom, .56) * dpr, cw = ch * .6;
+    const cols = 2 * Math.ceil(W / cw / 2), rows = 2 * Math.ceil(H / ch / 2), sx = W / (cols * cw), sy = H / (rows * ch);
+    gl.activeTexture(gl.TEXTURE0);
+    if (cols * 2 > fw || rows * 3 > fh) {
+      fw = Math.max(fw, cols * 2); fh = Math.max(fh, rows * 3);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, fw, fh);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneTex, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    }
+    const room = clamp($("card").offsetTop / innerHeight - .01, .3, .72); // space above the card on phones
+    const f = Math.min(16 * (tall ? room * .9 : .94) / 5.45, 16 * asp * (tall ? .98 : .62) / 4.2) * view.zoom;
+    const ox = tall ? 0 : mix(.2, 0, z), oy = mix(tall ? 1 - room : 0, 0, z);
+    const cy = Math.cos(view.yaw), sY = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+    const R = [cy, sp * sY, -cp * sY, 0, cp, sp, sY, -sp * cy, cp * cy]; // column-major pitch·yaw
+    const fwd = norm([-sY * .8, .55, cy * .8]);
+    const T = [mix(0, fwd[0] * .3, z), mix(.17, .72, z), mix(0, fwd[2] * .3, z)];
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, cols * 2, rows * 3); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+    gl.useProgram(scene.p); const u = scene.u, I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    gl.uniformMatrix3fv(u.uR, false, R); gl.uniform3fv(u.uT, T); gl.uniform4f(u.uProj, f / asp * sx, f * sy, ox * sx, oy * sy); gl.uniform1f(u.uTime, clock); gl.uniform1i(u.uName, 3);
+    gl.uniformMatrix3fv(u.uM, false, I); gl.uniform3f(u.uO, 0, 0, 0); gl.uniform1f(u.uFlap, -10); gl.uniform1f(u.uPt, Math.min(4, 2 * Math.sqrt(view.zoom)));
+    if (!locked) gl.bindVertexArray(flowers.vao), gl.drawElements(gl.TRIANGLES, flowers.n, gl.UNSIGNED_INT, 0);
+
+    // the card swings a little on its pick but always faces the viewer
+    const ct = -view.yaw + (still ? 0 : .16 * Math.sin(clock * .8)), cc = Math.cos(ct), cs = Math.sin(ct);
+    gl.uniformMatrix3fv(u.uM, false, [cc, 0, -cs, 0, 1, 0, cs, 0, cc]); gl.uniform3fv(u.uO, CARD_AT);
+    if (!locked) gl.bindVertexArray(pick.vao), gl.drawElements(gl.TRIANGLES, pick.n, gl.UNSIGNED_INT, 0);
+    gl.uniformMatrix3fv(u.uM, false, I); gl.uniform3f(u.uO, 0, 0, 0);
+
+    // dust behind the butterfly
+    const now = still ? { p: perch, w: 1 } : flight(clock), ahead = flight(clock + .06);
+    if (!still && now.w < .95) for (let k = 0; k < (clock < 5 ? 7 : 2); k++) { const q = motes[nextMote = (nextMote + 1) % DN]; q.life = 1; q.p = now.p.map(x => x + (Math.random() - .5) * .16); q.v = [0, 0, 0].map(() => (Math.random() - .5) * .3); }
+    motes.forEach((q, i) => {
+      q.life -= dt * .65; if (q.life > 0) { q.p = add(q.p, q.v, dt); q.v[1] -= dt * .16; }
+      const s = q.life > 0 ? q.p : [0, 99, 0]; dustData.set([...s, 0, 1, 0, q.r, q.r, Math.max(0, q.life), DUST, -9, ...s], i * 14);
+    });
+    gl.bindBuffer(gl.ARRAY_BUFFER, dust.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, dustData); gl.bindVertexArray(dust.vao); gl.drawArrays(gl.POINTS, 0, DN);
+
+    // butterfly
+    const out = norm([now.p[0], (now.p[1] - DOME[1]) * now.w + .5, now.p[2]]); let go = add(ahead.p, now.p, -1); go = Math.hypot(...go) < 1e-4 ? [0, 1, 0] : norm(go);
+    let fd = [mix(go[0], .15, now.w), mix(go[1] + .35, 1, now.w), mix(go[2], 0, now.w)]; fd = norm(add(fd, out, -dot(fd, out)));
+    const rt = cross(out, fd), sc = 1.18;
+    gl.uniformMatrix3fv(u.uM, false, [...rt, ...out, ...fd].map(x => x * sc)); gl.uniform3fv(u.uO, now.p);
+    gl.uniform1f(u.uFlap, still ? .3 : mix(.35 + .85 * Math.sin(clock * 15), .42 + .32 * Math.sin(clock * 1.9), now.w));
+    gl.bindVertexArray(wings.vao); gl.drawElements(gl.TRIANGLES, wings.n, gl.UNSIGNED_INT, 0);
+
+    drawHeart(dt, u, W, H, sx, sy);
+
+    // letters
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.disable(gl.DEPTH_TEST); gl.useProgram(page.p); const q = page.u;
+    gl.uniform1i(q.uScene, 0); gl.uniform1i(q.uAtlas, 1); gl.uniform1i(q.uWords, 2); gl.uniform2f(q.uRes, W, H); gl.uniform2f(q.uCell, cw, ch); gl.uniform2f(q.uGrid, cols, rows);
+    gl.uniform2f(q.uAtlasN, 16, atlasRows); gl.uniform1fv(q.uLen, lens); gl.uniform1f(q.uInk, z); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  requestAnimationFrame(frameDraw);
+}
+
+/* ───────── The PIN ───────── */
+let checking = false;
+$("pin").addEventListener("input", () => {
+  $("pin").value = $("pin").value.replace(/\D/g, "").slice(0, 8); $("pinNote").textContent = "";
+  if ($("pin").value.length === 8) $("lock").requestSubmit();
+});
+$("lock").onsubmit = async e => {
+  e.preventDefault(); if (checking) return;
+  const pin = $("pin").value;
+  if (pin.length !== 8) { $("pinNote").textContent = "The PIN has 8 digits."; $("pin").focus(); return; }
+  if (!window.crypto?.subtle) { $("pinNote").textContent = "Open this page from its https link to use the PIN."; return; }
+  checking = true; $("open").disabled = true; $("open").textContent = "Opening…";
+  try {
+    secret = await openCard(pin); card = readCard(); showCard(); $("pin").value = ""; $("pin").blur();
+    document.body.classList.add("opening"); await new Promise(r => setTimeout(r, (window.playHeart?.("love") || 0) * 1000));
+    document.body.classList.remove("opening"); setLock(false); window.regift?.();
+  } catch { window.playHeart?.("broken"); $("pinNote").textContent = "That PIN isn't right. Try again."; $("pin").select(); }
+  checking = false; $("open").disabled = false; $("open").textContent = "Open";
+};
+
+/* ───────── Writing a card ───────── */
+const dlg = $("dlg"), form = $("form");
+$("write").onclick = () => {
+  const reply = !!card.from;
+  form.to.value = reply ? card.from : card.to; form.msg.value = reply ? "" : card.msg; form.from.value = reply ? card.to : card.from;
+  $("status").textContent = ""; dlg.showModal();
+};
+dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
+function applyForm() {
+  if (!form.reportValidity()) return false;
+  const q = new URLSearchParams({ to: clip(form.to.value, 40), msg: clip(form.msg.value, 240) });
+  if (form.from.value.trim()) q.set("from", clip(form.from.value, 40));
+  history.replaceState(null, "", "#" + q); card = readCard(); showCard(); return true;
+}
+form.onsubmit = async e => {
+  e.preventDefault(); if (!applyForm()) return;
+  try { await navigator.clipboard.writeText(location.href); $("status").textContent = "Link copied. Paste it into a message to " + card.to + "."; }
+  catch { $("status").textContent = "Copy this link: " + location.href; }
+};
+$("see").onclick = () => { if (applyForm()) { dlg.close(); window.regift?.(); } };
+dlg.addEventListener("close", () => window.regift?.());
+addEventListener("hashchange", () => { setLock(!secret && !hasLinkCard()); card = readCard(); showCard(); window.regift?.(); });
+</script>
+</body>
+</html>
